@@ -3,6 +3,7 @@
 
 pub mod device;
 pub mod interrupts;
+pub mod time;
 #[cfg(target_arch = "x86_64")]
 pub mod x64;
 

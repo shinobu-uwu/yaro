@@ -10,12 +10,15 @@ use core::arch::asm;
 
 use limine::BaseRevision;
 use limine::memory_map::EntryType;
-use limine::request::{HhdmRequest, MemoryMapRequest, RequestsEndMarker, RequestsStartMarker};
+use limine::request::{
+    DateAtBootRequest, HhdmRequest, MemoryMapRequest, RequestsEndMarker, RequestsStartMarker,
+};
 use yaro_arch::interrupts;
-use yaro_log::{error, warn};
+use yaro_log::{error, info, warn};
 use yaro_memory::memory_map::{MemoryRegion, MemoryType};
 use yaro_memory::paging::CurrentArch;
 use yaro_memory::paging::mapper::PageMapper;
+use yaro_time::Instant;
 
 /// Sets the base revision to the latest revision supported by the crate.
 /// See specification for further info.
@@ -30,6 +33,9 @@ static HHDM_REQUEST: HhdmRequest = HhdmRequest::new();
 
 #[unsafe(link_section = ".requests")]
 static MEMORY_MAP_REQUEST: MemoryMapRequest = MemoryMapRequest::new();
+
+#[unsafe(link_section = ".requests")]
+static BOOT_TIME_REQUEST: DateAtBootRequest = DateAtBootRequest::new();
 
 /// Define the stand and end markers for Limine requests.
 #[used]
@@ -73,6 +79,10 @@ unsafe extern "C" fn kmain() -> ! {
         len: entry.length as usize,
         memory_type: convert_memory_type(entry.entry_type),
     });
+    let boot_time = BOOT_TIME_REQUEST
+        .get_response()
+        .expect("Boot Time request failed");
+
     yaro_memory::init(hhdm_offset, regions);
     allocator::init();
 
@@ -81,7 +91,17 @@ unsafe extern "C" fn kmain() -> ! {
     // SAFETY: Early CPU setup installed the IDT; memory is initialized, local
     // interrupts remain disabled, and no secondary CPUs have been started.
     unsafe { yaro_arch::device::init(&mut mapper) };
-    interrupts::enable();
+    // interrupts::enable();
+    let (info, source) = yaro_arch::time::calibrate();
+    yaro_time::init(info, source, boot_time.timestamp());
+
+    let now = Instant::now();
+
+    for _ in 0..10_000usize {
+        core::hint::spin_loop();
+    }
+
+    info!("{:#?}", now.elapsed());
 
     hcf();
 }

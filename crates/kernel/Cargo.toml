@@ -13,6 +13,7 @@ yaro_arch = { path = "../arch" }
 yaro_device = { path = "../device" }
 yaro_log = { path = "../log" }
 yaro_memory = { path = "../memory/" }
+yaro_time = { path = "../time/" }
 
 [lints]
 workspace = true

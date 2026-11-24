@@ -13,7 +13,5 @@ pub unsafe fn init(mapper: &mut PageMapper<CurrentArch>) {
     #[cfg(target_arch = "x86_64")]
     unsafe {
         x64::device::init(mapper);
-        // Device initialization has returned and released the LAPIC lock.
-        // core::arch::asm!("sti", options(nostack));
     }
 }

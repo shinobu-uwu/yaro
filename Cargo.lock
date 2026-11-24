@@ -138,6 +138,7 @@ dependencies = [
  "spin 0.12.3",
  "yaro_log",
  "yaro_memory",
+ "yaro_time",
 ]
 
 [[package]]
@@ -160,6 +161,7 @@ dependencies = [
  "yaro_device",
  "yaro_log",
  "yaro_memory",
+ "yaro_time",
 ]
 
 [[package]]
@@ -180,4 +182,11 @@ dependencies = [
  "bitflags",
  "spin 0.12.3",
  "yaro_log",
+]
+
+[[package]]
+name = "yaro_time"
+version = "0.1.0"
+dependencies = [
+ "spin 0.12.3",
 ]

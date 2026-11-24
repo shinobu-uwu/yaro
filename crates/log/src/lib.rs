@@ -21,7 +21,7 @@ struct Log;
 
 pub fn init() -> Result<(), Error> {
     log::set_logger(&Log).map_err(|_| Error::Init)?;
-    log::set_max_level(LevelFilter::Info);
+    log::set_max_level(LevelFilter::Debug);
     Ok(())
 }
 

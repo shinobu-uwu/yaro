@@ -1,15 +1,12 @@
-use core::sync::atomic::{AtomicU64, Ordering};
 use lazy_static::lazy_static;
 use spin::Mutex;
 use yaro_log::info;
 use yaro_memory::paging::{arch::x64::X86Arch, mapper::PageMapper};
 
-use crate::x64::{
-    device::apic::{LocalApic, TIMER_VECTOR},
-    port::outb,
-};
+use crate::x64::{device::apic::LocalApic, port::outb};
 
 pub mod apic;
+pub mod pit;
 pub mod tsc;
 
 lazy_static! {
@@ -34,9 +31,6 @@ pub unsafe fn init(mapper: &mut PageMapper<X86Arch>) {
 
     let mut lapic = LAPIC.lock();
     lapic.init(mapper);
-    // SAFETY: The caller guarantees disabled interrupts and the loaded IDT,
-    // which installs TIMER_VECTOR. The count is deliberately uncalibrated.
-    unsafe { lapic.start_timer(TIMER_VECTOR, 0x000F_FFFF) };
 }
 
 pub(crate) fn timer_tick() {

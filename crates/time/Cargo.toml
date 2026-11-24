@@ -1,0 +1,10 @@
+[package]
+name = "yaro_time"
+version.workspace = true
+edition.workspace = true
+
+[dependencies]
+spin.workspace = true
+
+[lints]
+workspace = true
