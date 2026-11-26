@@ -1,6 +1,4 @@
-use lazy_static::lazy_static;
-use spin::Mutex;
-use yaro_log::info;
+use spin::Once;
 use yaro_memory::paging::{arch::x64::X86Arch, mapper::PageMapper};
 
 use crate::x64::{device::apic::LocalApic, port::outb};
@@ -9,13 +7,10 @@ pub mod apic;
 pub mod pit;
 pub mod tsc;
 
-lazy_static! {
-    // Ordinary access must disable local interrupts before taking this lock:
-    // the timer handler also takes it to acknowledge interrupts.
-    static ref LAPIC: Mutex<LocalApic> = Mutex::new(LocalApic::new());
-}
+// This handle stores the register access mode. Each access targets this CPU's LAPIC.
+static LAPIC: Once<LocalApic> = Once::new();
 
-/// Initializes the boot CPU's LAPIC and starts its periodic timer.
+/// Initializes the boot CPU's LAPIC with its timer masked.
 ///
 /// # Safety
 /// Call once at ring 0 with local interrupts disabled, memory initialized,
@@ -29,14 +24,13 @@ pub unsafe fn init(mapper: &mut PageMapper<X86Arch>) {
         outb(0xA1, 0xFF);
     }
 
-    let mut lapic = LAPIC.lock();
-    lapic.init(mapper);
+    // SAFETY: The boot CPU has exclusive access to the page tables and LAPIC.
+    // Interrupts stay disabled until the initialized handle is published.
+    LAPIC.call_once(|| unsafe { LocalApic::init(mapper) });
 }
 
 pub(crate) fn timer_tick() {
-    info!("TIMER!");
-    // SAFETY: Called by the boot CPU's timer interrupt after LAPIC setup.
-    // Interrupt gates disable local interrupts, and ordinary lock holders must
-    // also disable them, so this cannot interrupt a holder of this lock.
-    unsafe { LAPIC.lock().eoi() };
+    let lapic = LAPIC.get().expect("Local APIC is not initialized");
+    // SAFETY: The initialized LAPIC delivered this timer interrupt on this CPU.
+    unsafe { lapic.eoi() };
 }

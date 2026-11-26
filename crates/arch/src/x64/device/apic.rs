@@ -38,18 +38,11 @@ impl LocalApic {
         features.edx & (1 << 9) != 0
     }
 
-    pub fn new() -> Self {
-        let features = __cpuid(1);
-        let mode = if features.ecx & (1 << 21) != 0 {
-            LocalApicMode::X2
-        } else {
-            LocalApicMode::X(VirtualAddress::new(0))
-        };
-
-        Self { mode }
-    }
-
-    pub fn init(&mut self, mapper: &mut PageMapper<X86Arch>) {
+    /// # Safety
+    /// This CPU must support LAPIC. Call at ring 0 with local interrupts
+    /// disabled, memory initialized, and exclusive access to the page tables
+    /// and this CPU's LAPIC. The architecture IDT must already be installed.
+    pub(super) unsafe fn init(mapper: &mut PageMapper<X86Arch>) -> Self {
         let mut apic_base = unsafe { read_msr(IA32_APIC_BASE) };
         if apic_base & (1 << 11) == 0 {
             apic_base |= 1 << 11;
@@ -58,47 +51,51 @@ impl LocalApic {
             unsafe { write_msr(IA32_APIC_BASE, apic_base) };
         }
 
-        match self.mode {
-            LocalApicMode::X(_) => {
-                let xapic_base = unsafe { read_msr(IA32_APIC_BASE) & 0x000F_FFFF_FFFF_F000 };
-                let xapic_base = PhysicalAddress::from(xapic_base as usize);
-                unsafe {
-                    mapper
-                        .map_to(
-                            xapic_base,
-                            xapic_base.to_hhdm(),
-                            PageFlags::new().write(true) | PageFlags::NO_CACHE,
-                            &mut *FRAME_ALLOCATOR.lock(),
-                        )
-                        .expect("Failed to map xAPIC page")
-                        .flush();
-                    self.mode = LocalApicMode::X(xapic_base.to_hhdm());
-                }
+        let mode = if __cpuid(1).ecx & (1 << 21) != 0 {
+            // SAFETY: CPUID reports x2APIC support and the APIC is enabled.
+            unsafe { write_msr(IA32_APIC_BASE, apic_base | (1 << 10)) };
+            LocalApicMode::X2
+        } else {
+            let physical_base = PhysicalAddress::from((apic_base & 0x000F_FFFF_FFFF_F000) as usize);
+            let virtual_base = physical_base.to_hhdm();
+            // SAFETY: This is the xAPIC MMIO page and the caller has exclusive
+            // access to the active page tables.
+            unsafe {
+                mapper
+                    .map_to(
+                        physical_base,
+                        virtual_base,
+                        PageFlags::new().write(true) | PageFlags::NO_CACHE,
+                        &mut *FRAME_ALLOCATOR.lock(),
+                    )
+                    .expect("Failed to map xAPIC page")
+                    .flush();
             }
-            LocalApicMode::X2 => unsafe {
-                write_msr(IA32_APIC_BASE, apic_base | (1 << 10));
-            },
-        }
+            LocalApicMode::X(virtual_base)
+        };
 
+        let lapic = Self { mode };
         // Software-enable LAPIC and select spurious vector 255.
         unsafe {
             // Mask local sources without handlers, including legacy PIC delivery
             // through LINT0. The timer is unmasked separately when started.
-            self.write(0x320, 1 << 16);
-            self.write(0x350, 1 << 16);
-            self.write(0x360, 1 << 16);
-            self.write(0x370, 1 << 16);
-            self.write(0x80, 0); // Accept all interrupt priority classes.
-            self.write(0xF0, 0x100 | SPURIOUS_VECTOR_INDEX as u32);
+            lapic.write(0x320, 1 << 16);
+            lapic.write(0x350, 1 << 16);
+            lapic.write(0x360, 1 << 16);
+            lapic.write(0x370, 1 << 16);
+            lapic.write(0x80, 0); // Accept all interrupt priority classes.
+            lapic.write(0xF0, 0x100 | SPURIOUS_VECTOR_INDEX as u32);
         }
+        lapic
     }
 
     /// Starts a periodic countdown in uncalibrated APIC timer ticks.
     ///
     /// # Safety
     /// This CPU's LAPIC must be initialized, local interrupts disabled, and
-    /// `vector` installed in the IDT with a handler that sends EOI.
-    pub unsafe fn start_timer(&mut self, vector: u8, initial_count: u32) {
+    /// `vector` installed in the IDT with a handler that sends EOI. The caller
+    /// must have exclusive access to this CPU's timer registers.
+    pub unsafe fn start_timer(&self, vector: u8, initial_count: u32) {
         assert!(vector >= 32 && vector != SPURIOUS_VECTOR_INDEX);
         assert!(initial_count > 0);
 
@@ -118,13 +115,13 @@ impl LocalApic {
     /// # Safety
     /// The APIC must be initialized, and an interrupt requiring EOI
     /// must have been serviced on this CPU.
-    pub unsafe fn eoi(&mut self) {
+    pub unsafe fn eoi(&self) {
         unsafe {
             self.write(0xB0, 0);
         }
     }
 
-    unsafe fn write(&mut self, reg: u32, value: u32) {
+    unsafe fn write(&self, reg: u32, value: u32) {
         match self.mode {
             LocalApicMode::X(base) => unsafe {
                 core::ptr::write_volatile((base + reg).as_mut_ptr(), value);
@@ -138,7 +135,7 @@ impl LocalApic {
         }
     }
 
-    unsafe fn read(&mut self, reg: u32) -> u32 {
+    unsafe fn read(&self, reg: u32) -> u32 {
         match self.mode {
             LocalApicMode::X(base) => unsafe {
                 core::ptr::read_volatile((base + reg).as_ptr::<u32>())

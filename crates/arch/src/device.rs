@@ -3,7 +3,7 @@ use yaro_memory::paging::{CurrentArch, mapper::PageMapper};
 #[cfg(target_arch = "x86_64")]
 use crate::x64;
 
-/// Initializes architecture devices and enables local CPU interrupts.
+/// Initializes architecture devices with local CPU interrupts disabled.
 ///
 /// # Safety
 /// Call once on the boot CPU at kernel privilege with interrupts disabled,

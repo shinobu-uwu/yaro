@@ -134,7 +134,6 @@ name = "yaro_arch"
 version = "0.1.0"
 dependencies = [
  "bitflags",
- "lazy_static",
  "spin 0.12.3",
  "yaro_log",
  "yaro_memory",

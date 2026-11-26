@@ -12,10 +12,8 @@ use spin::Mutex;
 
 use crate::message::Message;
 
-static SYSLOG: Mutex<SysLog> = Mutex::new(SysLog {
-    messages: FixedCircularBuffer::new(),
-    sinks: Vec::new(),
-});
+static SYSLOG: Mutex<FixedCircularBuffer<Message, 1024>> = Mutex::new(FixedCircularBuffer::new());
+static SINKS: Mutex<Vec<&'static dyn Sink, 128>> = Mutex::new(Vec::new());
 
 struct Log;
 
@@ -26,25 +24,7 @@ pub fn init() -> Result<(), Error> {
 }
 
 pub fn register_sink(sink: &'static dyn Sink) -> Result<(), Error> {
-    SYSLOG.lock().push_sink(sink)
-}
-
-struct SysLog {
-    messages: FixedCircularBuffer<Message, 1024>,
-    sinks: Vec<&'static dyn Sink, 128>,
-}
-
-impl SysLog {
-    /// Registers a statically allocated sink without replacing existing sinks.
-    pub fn push_sink(&mut self, sink: &'static dyn Sink) -> Result<(), Error> {
-        self.sinks.push(sink).map_err(|_| Error::SinksFull)?;
-        Ok(())
-    }
-
-    /// Pushes a message to the circular buffer
-    pub fn push_message(&mut self, message: Message) {
-        self.messages.push_back(message);
-    }
+    SINKS.lock().push(sink).map_err(|_| Error::SinksFull)
 }
 
 impl log::Log for Log {
@@ -53,13 +33,13 @@ impl log::Log for Log {
     }
 
     fn log(&self, record: &Record) {
-        let mut syslog = SYSLOG.lock();
+        let message = Message::from(record);
+        SYSLOG.lock().push_back(message);
 
-        for sink in syslog.sinks.iter() {
+        let sinks = SINKS.lock().clone();
+        for sink in &sinks {
             sink.write(record);
         }
-
-        syslog.push_message(record.into());
     }
 
     fn flush(&self) {
@@ -85,7 +65,7 @@ impl Display for Error {
 }
 
 pub trait Sink: Sync {
-    /// Consumes the full borrowed record synchronously before history is truncated.
+    /// Consumes the full borrowed record synchronously after it is recorded in history.
     /// The record and its formatting arguments must not be retained after this call.
     fn write(&self, record: &Record<'_>);
 }

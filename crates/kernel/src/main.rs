@@ -91,17 +91,8 @@ unsafe extern "C" fn kmain() -> ! {
     // SAFETY: Early CPU setup installed the IDT; memory is initialized, local
     // interrupts remain disabled, and no secondary CPUs have been started.
     unsafe { yaro_arch::device::init(&mut mapper) };
-    // interrupts::enable();
     let (info, source) = yaro_arch::time::calibrate();
     yaro_time::init(info, source, boot_time.timestamp());
-
-    let now = Instant::now();
-
-    for _ in 0..10_000usize {
-        core::hint::spin_loop();
-    }
-
-    info!("{:#?}", now.elapsed());
 
     hcf();
 }
