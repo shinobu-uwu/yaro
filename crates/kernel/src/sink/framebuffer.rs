@@ -1,7 +1,7 @@
 use core::fmt::{self, Write};
 
 use limine::{
-    framebuffer::{Framebuffer as LimineFramebuffer, MemoryModel},
+    framebuffer::{FRAMEBUFFER_RGB, Framebuffer as LimineFramebuffer},
     request::FramebufferRequest,
 };
 use noto_sans_mono_bitmap::{FontWeight, RasterHeight, get_raster, get_raster_width};
@@ -35,8 +35,8 @@ pub struct Framebuffer {
 /// other log sinks, callers must prevent interrupt reentry into the logger.
 pub unsafe fn init() -> Result<(), &'static str> {
     let framebuffer = FRAMEBUFFER_REQUEST
-        .get_response()
-        .and_then(|response| response.framebuffers().next())
+        .response()
+        .and_then(|response| response.framebuffers().first().copied())
         .ok_or("No boot framebuffer available")?;
     // SAFETY: The caller grants exclusive access to the mapped framebuffer.
     let writer = unsafe { Writer::new(framebuffer) }?;
@@ -84,20 +84,16 @@ struct Writer {
 
 impl Writer {
     /// The framebuffer mapping must remain valid and exclusively owned forever.
-    unsafe fn new(framebuffer: LimineFramebuffer<'static>) -> Result<Self, &'static str> {
-        if framebuffer.memory_model() != MemoryModel::RGB
-            || !matches!(framebuffer.bpp(), 16 | 24 | 32)
-        {
+    unsafe fn new(framebuffer: &LimineFramebuffer) -> Result<Self, &'static str> {
+        if framebuffer.memory_model != FRAMEBUFFER_RGB || !matches!(framebuffer.bpp, 16 | 24 | 32) {
             return Err("Unsupported framebuffer pixel format");
         }
 
-        let width =
-            usize::try_from(framebuffer.width()).map_err(|_| "Invalid framebuffer width")?;
+        let width = usize::try_from(framebuffer.width).map_err(|_| "Invalid framebuffer width")?;
         let height =
-            usize::try_from(framebuffer.height()).map_err(|_| "Invalid framebuffer height")?;
-        let pitch =
-            usize::try_from(framebuffer.pitch()).map_err(|_| "Invalid framebuffer pitch")?;
-        let bytes_per_pixel = usize::from(framebuffer.bpp() / 8);
+            usize::try_from(framebuffer.height).map_err(|_| "Invalid framebuffer height")?;
+        let pitch = usize::try_from(framebuffer.pitch).map_err(|_| "Invalid framebuffer pitch")?;
+        let bytes_per_pixel = usize::from(framebuffer.bpp / 8);
         let row_bytes = width
             .checked_mul(bytes_per_pixel)
             .ok_or("Framebuffer row size overflow")?;
@@ -105,24 +101,19 @@ impl Writer {
             .checked_mul(height)
             .filter(|len| *len <= isize::MAX as usize)
             .ok_or("Framebuffer size overflow")?;
-        if framebuffer.addr().is_null()
-            || (framebuffer.addr() as usize).checked_add(len).is_none()
-            || pitch < row_bytes
-        {
+        let address = framebuffer.address().cast::<u8>();
+        if address.is_null() || (address as usize).checked_add(len).is_none() || pitch < row_bytes {
             return Err("Invalid framebuffer memory layout");
         }
 
         let channels = [
-            (framebuffer.red_mask_shift(), framebuffer.red_mask_size()),
-            (
-                framebuffer.green_mask_shift(),
-                framebuffer.green_mask_size(),
-            ),
-            (framebuffer.blue_mask_shift(), framebuffer.blue_mask_size()),
+            (framebuffer.red_mask_shift, framebuffer.red_mask_size),
+            (framebuffer.green_mask_shift, framebuffer.green_mask_size),
+            (framebuffer.blue_mask_shift, framebuffer.blue_mask_size),
         ];
         let mut used_bits = 0u32;
         for (shift, size) in channels {
-            if !(1..=8).contains(&size) || u16::from(shift) + u16::from(size) > framebuffer.bpp() {
+            if !(1..=8).contains(&size) || u16::from(shift) + u16::from(size) > framebuffer.bpp {
                 return Err("Unsupported framebuffer color masks");
             }
             let mask = ((1u32 << size) - 1) << shift;
@@ -142,9 +133,9 @@ impl Writer {
         // scrolling; framebuffer memory may contain uninitialized bytes at boot.
         let buffer = unsafe {
             for offset in 0..len {
-                framebuffer.addr().add(offset).write_volatile(0);
+                address.add(offset).write_volatile(0);
             }
-            core::slice::from_raw_parts_mut(framebuffer.addr(), len)
+            core::slice::from_raw_parts_mut(address, len)
         };
 
         Ok(Self {

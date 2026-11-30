@@ -18,9 +18,12 @@ pub const PAGE_SIZE: usize = CurrentArch::PAGE_SIZE;
 static HHDM_OFFSET: Once<usize> = Once::new();
 pub static FRAME_ALLOCATOR: Mutex<BitmapAllocator> = Mutex::new(BitmapAllocator::new());
 
+/// Initializes the frame allocator and publishes the direct-map offset once.
 pub fn init(hhdm_offset: usize, memory_map: impl IntoIterator<Item = MemoryRegion>) {
-    HHDM_OFFSET.call_once(|| hhdm_offset);
-    FRAME_ALLOCATOR.lock().init(memory_map);
+    HHDM_OFFSET.call_once(|| {
+        FRAME_ALLOCATOR.lock().init(memory_map);
+        hhdm_offset
+    });
 }
 
 pub fn hhdm_offset() -> usize {

@@ -10,7 +10,11 @@ pub trait FrameAllocator {
     fn allocate(&mut self) -> Option<PhysicalAddress>;
 
     /// Releases a frame previously allocated by this allocator for reuse.
-    /// The frame must still be allocated, and all uses that require it to remain
-    /// allocated must have ended before calling this method.
-    fn deallocate(&mut self, frame: PhysicalAddress);
+    ///
+    /// # Safety
+    /// The caller must own the live frame returned by this allocator and release
+    /// it exactly once. All users of the old allocation, including devices,
+    /// must be finished with it. Any mappings specific to the old allocation
+    /// must be removed and their translations invalidated on all affected CPUs.
+    unsafe fn deallocate(&mut self, frame: PhysicalAddress);
 }

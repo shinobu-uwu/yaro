@@ -9,6 +9,17 @@ use crate::x64::device::{
     tsc::Tsc,
 };
 
+pub fn calibrate_from_frequency(frequency: Frequency) -> (ClockSourceInfo, impl ClockSource) {
+    (
+        ClockSourceInfo {
+            name: "tsc",
+            frequency,
+            mask: u64::MAX,
+        },
+        Tsc::new(),
+    )
+}
+
 pub fn calibrate() -> (ClockSourceInfo, impl ClockSource) {
     let tsc = Tsc::new();
     let mut pit = Pit::new();

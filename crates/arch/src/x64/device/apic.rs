@@ -14,6 +14,9 @@ use crate::x64::registers::msr::{IA32_APIC_BASE, read_msr, write_msr};
 
 pub(crate) const SPURIOUS_VECTOR_INDEX: u8 = 0xFF;
 pub(crate) const TIMER_VECTOR: u8 = 0x40;
+const DIVIDE_CONFIG_REG: u32 = 0x3E0;
+const INITIAL_COUNT_REG: u32 = 0x380;
+const CURRENT_COUNT_REG: u32 = 0x390;
 
 #[derive(Debug)]
 pub struct LocalApic {
@@ -86,6 +89,7 @@ impl LocalApic {
             lapic.write(0x80, 0); // Accept all interrupt priority classes.
             lapic.write(0xF0, 0x100 | SPURIOUS_VECTOR_INDEX as u32);
         }
+
         lapic
     }
 
@@ -110,15 +114,35 @@ impl LocalApic {
         }
     }
 
+    pub fn start_countdown(&self, initial_count: u32) {
+        assert!(initial_count > 0);
+        unsafe {
+            self.write(0x320, (1 << 16) | u32::from(TIMER_VECTOR));
+            self.set_divide(0b1011);
+            self.write(INITIAL_COUNT_REG, initial_count);
+        }
+    }
+
+    #[inline]
+    pub fn current_count(&self) -> u32 {
+        unsafe { self.read(CURRENT_COUNT_REG) }
+    }
+
     /// Acknowledges the current interrupt on this CPU.
     ///
     /// # Safety
     /// The APIC must be initialized, and an interrupt requiring EOI
     /// must have been serviced on this CPU.
+    #[inline]
     pub unsafe fn eoi(&self) {
         unsafe {
             self.write(0xB0, 0);
         }
+    }
+
+    #[inline]
+    pub unsafe fn set_divide(&self, value: u32) {
+        unsafe { self.write(DIVIDE_CONFIG_REG, value) }
     }
 
     unsafe fn write(&self, reg: u32, value: u32) {

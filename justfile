@@ -31,9 +31,10 @@ setup:
         exit 0
     fi
 
-    revision=$(tr -d '\n' < {{ quote(justfile_directory() / "limine.rev") }})
+    pin={{ quote(justfile_directory() / "limine.rev") }}
+    read -r version sha256 < "$pin"
     if [[ -f "$limine_dir/.yaro-revision" && -x "$installer" ]] && \
-        [[ $(cat "$limine_dir/.yaro-revision") == "$revision" ]]; then
+        cmp -s "$pin" "$limine_dir/.yaro-revision"; then
         exit 0
     fi
 
@@ -42,13 +43,14 @@ setup:
     trap 'rm -rf "$work_dir"' EXIT
     trap 'exit 130' INT
     trap 'exit 143' TERM
-    git -C "$work_dir" init --quiet
-    git -C "$work_dir" fetch --depth=1 https://github.com/limine-bootloader/limine.git "$revision"
-    git -C "$work_dir" checkout --quiet --detach "$revision"
-    "${CC:-cc}" -O2 -std=c99 "$work_dir/limine.c" -o "$work_dir/limine"
-    printf '%s\n' "$revision" > "$work_dir/.yaro-revision"
+    curl -fsSL "https://github.com/Limine-Bootloader/Limine/releases/download/v$version/limine-binary.tar.gz" -o "$work_dir/limine.tar.gz"
+    (cd "$work_dir" && printf '%s  limine.tar.gz\n' "$sha256" | sha256sum -c -)
+    tar -xzf "$work_dir/limine.tar.gz" -C "$work_dir"
+    release_dir="$work_dir/limine-binary"
+    "${CC:-cc}" -O2 -std=c99 -D_FILE_OFFSET_BITS=64 "$release_dir/limine.c" -o "$release_dir/limine"
+    cp "$pin" "$release_dir/.yaro-revision"
     rm -rf "$limine_dir"
-    mv "$work_dir" "$limine_dir"
+    mv "$release_dir" "$limine_dir"
 
 # Package an existing ELF; this recipe never builds or fetches dependencies.
 [script]

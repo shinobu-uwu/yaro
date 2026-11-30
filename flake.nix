@@ -71,37 +71,28 @@
           }
         );
 
-        limine = pkgs.fetchFromGitHub {
-          owner = "limine-bootloader";
-          repo = "limine";
-          # v10.8.3-binary; native setup fetches this same commit.
-          rev = lib.trim (builtins.readFile ./limine.rev);
-          hash = "sha256-5dK7EFLrCd+JEZg3WTaHvY+osfDeUlKbXFv7oHAcDtE=";
-        };
-
-        limineInstaller = pkgs.stdenv.mkDerivation {
-          pname = "limine-installer";
-          version = "10.8.3";
-          src = limine;
-          dontConfigure = true;
-
-          buildPhase = ''
-            runHook preBuild
-            "$CC" -O2 -std=c99 limine.c -o limine
-            runHook postBuild
-          '';
+        liminePin = lib.splitString " " (lib.trim (builtins.readFile ./limine.rev));
+        limine = pkgs.stdenv.mkDerivation rec {
+          pname = "limine";
+          version = builtins.head liminePin;
+          src = pkgs.fetchurl {
+            url = "https://github.com/Limine-Bootloader/Limine/releases/download/v${version}/limine-binary.tar.gz";
+            sha256 = builtins.elemAt liminePin 1;
+          };
 
           installPhase = ''
             runHook preInstall
             install -Dm755 limine "$out/bin/limine"
+            install -Dm644 -t "$out/share/limine" limine-bios.sys limine-bios-cd.bin \
+              limine-uefi-cd.bin BOOTX64.EFI BOOTIA32.EFI
             runHook postInstall
           '';
         };
 
         devTools = [pkgs.just pkgs.xorriso pkgs.qemu];
         devEnv = {
-          LIMINE_DIR = "${limine}";
-          LIMINE = "${limineInstaller}/bin/limine";
+          LIMINE_DIR = "${limine}/share/limine";
+          LIMINE = "${limine}/bin/limine";
           OVMF_CODE = "${pkgs.OVMF.fd}/FV/OVMF_CODE.fd";
           OVMF_VARS = "${pkgs.OVMF.fd}/FV/OVMF_VARS.fd";
         };
@@ -121,8 +112,8 @@
           buildPhase = ''
             runHook preBuild
             just --justfile ${./justfile} --working-directory "$PWD" package-iso \
-              ${kernel}/bin/yaro_kernel ${limine} ${./limine.conf} kernel.iso \
-              ${limineInstaller}/bin/limine
+              ${kernel}/bin/yaro_kernel ${devEnv.LIMINE_DIR} ${./limine.conf} kernel.iso \
+              ${limine}/bin/limine
             runHook postBuild
           '';
 

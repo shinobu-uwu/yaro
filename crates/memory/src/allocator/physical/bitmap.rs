@@ -61,7 +61,7 @@ impl FrameAllocator for BitmapAllocator {
         Some(PhysicalAddress::new(addr))
     }
 
-    fn deallocate(&mut self, frame: PhysicalAddress) {
+    unsafe fn deallocate(&mut self, frame: PhysicalAddress) {
         assert!(frame.is_aligned(FRAME_SIZE));
 
         let addr = frame.as_usize();

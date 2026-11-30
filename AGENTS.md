@@ -8,7 +8,7 @@ This Cargo workspace contains a Rust 2024 freestanding kernel using `#![no_std]`
 - `crates/kernel/build.rs`: selects `crates/kernel/linker-scripts/linker-{arch}.ld` for the target architecture.
 - `justfile`: native Cargo builds, pinned Limine setup, shared ISO packaging, and QEMU launcher.
 - `rust-toolchain.toml`: pinned nightly and target, shared by rustup and Nix's rust-overlay.
-- `limine.rev`: pinned Limine binary release commit, shared by native setup and Nix.
+- `limine.rev`: Limine binary release version and tarball SHA-256, shared by native setup and Nix.
 - `flake.nix` and `flake.lock`: Nix development environment, Crane kernel builds, and ISO packaging through just.
 - `limine.conf`: boot menu and kernel path configuration.
 - `.cargo/config.toml`: kernel target and compiler flags.

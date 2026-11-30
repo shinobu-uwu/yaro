@@ -1,12 +1,8 @@
 use core::{mem, ptr::addr_of};
-use yaro_log::info;
 use yaro_memory::address::{PhysicalAddress, VirtualAddress};
 
 use crate::x64::{
-    device::{
-        apic::{SPURIOUS_VECTOR_INDEX, TIMER_VECTOR},
-        tsc::Tsc,
-    },
+    device::apic::{SPURIOUS_VECTOR_INDEX, TIMER_VECTOR},
     gdt::{Descriptor, GlobalDescriptorTable, SegmentSelector},
     idt::InterruptDescriptorTable,
     registers::InterruptStackFrame,
@@ -172,10 +168,6 @@ pub(crate) unsafe fn init() {
         IDT.interrupt_entry(TIMER_VECTOR)
             .set_handler(timer_interrupt);
         IDT.load();
-
-        let tsc = Tsc::new();
-        let ts = tsc.read_ordered();
-        info!("{ts}");
     }
 }
 

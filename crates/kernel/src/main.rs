@@ -3,110 +3,125 @@
 
 mod allocator;
 mod sink;
-
 extern crate alloc;
-
 use core::arch::asm;
+use core::time::Duration;
 
-use limine::BaseRevision;
-use limine::memory_map::EntryType;
+use limine::memmap;
 use limine::request::{
-    DateAtBootRequest, HhdmRequest, MemoryMapRequest, RequestsEndMarker, RequestsStartMarker,
+    DateAtBootRequest, HhdmRequest, MemmapRequest, MpRequest, TscFrequencyRequest,
 };
+use limine::{BaseRevision, RequestsEndMarker, RequestsStartMarker};
 use yaro_arch::interrupts;
-use yaro_log::{error, info, warn};
+use yaro_log::{error, info};
 use yaro_memory::memory_map::{MemoryRegion, MemoryType};
 use yaro_memory::paging::CurrentArch;
 use yaro_memory::paging::mapper::PageMapper;
-use yaro_time::Instant;
+use yaro_time::{Frequency, Instant};
 
-/// Sets the base revision to the latest revision supported by the crate.
-/// See specification for further info.
-/// Be sure to mark all limine requests with #[used], otherwise they may be removed by the compiler.
+// Keep the bootloader-visible records between the linker script's request markers.
 #[used]
-// The .requests section allows limine to find the requests faster and more safely.
 #[unsafe(link_section = ".requests")]
-static BASE_REVISION: BaseRevision = BaseRevision::new();
+static BASE_REVISION: BaseRevision = BaseRevision::with_revision(6);
 
+#[used]
+#[unsafe(link_section = ".requests")]
+static TSC_FREQUENCY_REQUEST: TscFrequencyRequest = TscFrequencyRequest::new();
+
+#[used]
 #[unsafe(link_section = ".requests")]
 static HHDM_REQUEST: HhdmRequest = HhdmRequest::new();
 
+#[used]
 #[unsafe(link_section = ".requests")]
-static MEMORY_MAP_REQUEST: MemoryMapRequest = MemoryMapRequest::new();
+static MEMORY_MAP_REQUEST: MemmapRequest = MemmapRequest::new();
 
+#[used]
 #[unsafe(link_section = ".requests")]
 static BOOT_TIME_REQUEST: DateAtBootRequest = DateAtBootRequest::new();
 
-/// Define the stand and end markers for Limine requests.
+#[used]
+#[unsafe(link_section = ".requests")]
+static MP_REQUEST: MpRequest = MpRequest::new(0);
+
 #[used]
 #[unsafe(link_section = ".requests_start_marker")]
 static _START_MARKER: RequestsStartMarker = RequestsStartMarker::new();
+
 #[used]
 #[unsafe(link_section = ".requests_end_marker")]
 static _END_MARKER: RequestsEndMarker = RequestsEndMarker::new();
 
 #[unsafe(no_mangle)]
 unsafe extern "C" fn kmain() -> ! {
-    // All limine requests must also be referenced in a called function, otherwise they may be
-    // removed by the linker.
-    assert!(BASE_REVISION.is_supported());
+    assert!(
+        BASE_REVISION.is_supported(),
+        "Limine base revision 6 required"
+    );
+    let hhdm_offset = HHDM_REQUEST.response().expect("HHDM request failed").offset as usize;
+    let memory_map = MEMORY_MAP_REQUEST
+        .response()
+        .expect("Memory Map request failed")
+        .entries();
+    let regions = memory_map.iter().map(|entry| MemoryRegion {
+        base: entry.base.into(),
+        len: entry.length as usize,
+        memory_type: convert_memory_type(entry.type_),
+    });
+    let timestamp = BOOT_TIME_REQUEST
+        .response()
+        .expect("Boot Time request failed")
+        .timestamp;
+    let tsc_freq = TSC_FREQUENCY_REQUEST
+        .response()
+        .map(|r| Frequency::from_hz(r.frequency));
+
+    // The time crate represents boot time as a duration since the Unix epoch.
+    let boot_time = Duration::from_secs(u64::try_from(timestamp).unwrap_or(0));
+
     yaro_log::init().expect("Failed to init logging");
     yaro_log::register_sink(&sink::serial::Serial).expect("Sink buffer is full");
-    // SAFETY: Limine's mappings remain active and this sink is the only owner
-    // of the framebuffer. Initialization precedes interrupts and other CPUs.
-    match unsafe { sink::framebuffer::init() } {
-        Ok(()) => {
-            yaro_log::register_sink(&sink::framebuffer::FRAMEBUFFER).expect("Sink buffer is full");
-        }
-        Err(reason) => warn!("Framebuffer logging unavailable: {reason}"),
-    }
+
     // SAFETY: This is the boot CPU's only initialization call. Limine enters
     // with interrupts disabled; no secondary CPUs have been started.
     unsafe {
         yaro_arch::init();
     }
 
-    let hhdm_offset = HHDM_REQUEST
-        .get_response()
-        .map(|r| r.offset() as usize)
-        .expect("HHDM request failed");
-    let memory_map = MEMORY_MAP_REQUEST
-        .get_response()
-        .map(|r| r.entries())
-        .expect("Memory Map request failed");
-    let regions = memory_map.iter().map(|entry| MemoryRegion {
-        base: entry.base.into(),
-        len: entry.length as usize,
-        memory_type: convert_memory_type(entry.entry_type),
-    });
-    let boot_time = BOOT_TIME_REQUEST
-        .get_response()
-        .expect("Boot Time request failed");
-
     yaro_memory::init(hhdm_offset, regions);
     allocator::init();
 
     let mut mapper: PageMapper<CurrentArch> = PageMapper::new();
 
+    match tsc_freq {
+        Some(frequency) => {
+            let (info, source) = yaro_arch::time::calibrate_from_frequency(frequency);
+            yaro_time::init(info, source, boot_time);
+        }
+        None => {
+            let (info, source) = yaro_arch::time::calibrate();
+            yaro_time::init(info, source, boot_time);
+        }
+    }
+
     // SAFETY: Early CPU setup installed the IDT; memory is initialized, local
     // interrupts remain disabled, and no secondary CPUs have been started.
     unsafe { yaro_arch::device::init(&mut mapper) };
-    let (info, source) = yaro_arch::time::calibrate();
-    yaro_time::init(info, source, boot_time.timestamp());
+    interrupts::enable();
 
     hcf();
 }
 
-fn convert_memory_type(entry_type: EntryType) -> MemoryType {
+fn convert_memory_type(entry_type: u64) -> MemoryType {
     match entry_type {
-        EntryType::USABLE => MemoryType::Usable,
-        EntryType::RESERVED => MemoryType::Reserved,
-        EntryType::ACPI_RECLAIMABLE => MemoryType::AcpiReclaimable,
-        EntryType::ACPI_NVS => MemoryType::AcpiNvs,
-        EntryType::BAD_MEMORY => MemoryType::Bad,
-        EntryType::BOOTLOADER_RECLAIMABLE => MemoryType::BootloaderReclaimable,
-        EntryType::EXECUTABLE_AND_MODULES => MemoryType::Executable,
-        EntryType::FRAMEBUFFER => MemoryType::FrameBuffer,
+        memmap::MEMMAP_USABLE => MemoryType::Usable,
+        memmap::MEMMAP_RESERVED | memmap::MEMMAP_MAPPED_RESERVED => MemoryType::Reserved,
+        memmap::MEMMAP_ACPI_RECLAIMABLE => MemoryType::AcpiReclaimable,
+        memmap::MEMMAP_ACPI_NVS => MemoryType::AcpiNvs,
+        memmap::MEMMAP_BAD_MEMORY => MemoryType::Bad,
+        memmap::MEMMAP_BOOTLOADER_RECLAIMABLE => MemoryType::BootloaderReclaimable,
+        memmap::MEMMAP_EXECUTABLE_AND_MODULES => MemoryType::Executable,
+        memmap::MEMMAP_FRAMEBUFFER => MemoryType::FrameBuffer,
         // Unknown types must never be treated as usable memory.
         _ => MemoryType::Reserved,
     }

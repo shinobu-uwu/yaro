@@ -38,7 +38,7 @@ Install the following tools:
 - [Rustup](https://rustup.rs/). The repository's `rust-toolchain.toml` selects
   the pinned nightly, components, and kernel target automatically.
 - [just](https://just.systems/) 1.39 or newer.
-- Git and a host C compiler (`cc`, or set `CC` to a compiler executable).
+- `curl`, `tar`, `sha256sum`, and a host C compiler (`cc`, or set `CC` to a compiler executable).
 - `xorriso` for ISO creation.
 - `qemu-system-x86_64` and OVMF/EDK II x86 firmware for UEFI emulation.
 - Bash and the usual Unix command-line tools.
@@ -46,7 +46,7 @@ Install the following tools:
 On Debian/Ubuntu, after installing rustup and just:
 
 ```bash
-sudo apt install build-essential git xorriso qemu-system-x86 ovmf
+sudo apt install build-essential curl xorriso qemu-system-x86 ovmf
 ```
 
 Then build and boot YARO:
@@ -56,8 +56,8 @@ just run
 ```
 
 This builds the debug kernel, sets up Limine, creates `target/kernel.iso`, and
-starts QEMU. Limine is fetched at the commit pinned in `limine.rev`; its assets
-and host installer are cached in `target/limine` for subsequent runs.
+starts QEMU. Setup downloads the binary release pinned in `limine.rev`, verifies its
+SHA-256 checksum, and caches its assets and host installer in `target/limine`.
 
 Individual steps are also available:
 
