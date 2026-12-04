@@ -1,9 +1,11 @@
 [package]
-name = "smp"
+name = "yaro_smp"
 version.workspace = true
 edition.workspace = true
 
 [dependencies]
+yaro_arch = { path = "../arch/" }
+yaro_log = { path = "../log/" }
 
 [lints]
 workspace = true

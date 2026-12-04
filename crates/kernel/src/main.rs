@@ -8,16 +8,19 @@ use core::arch::asm;
 use core::time::Duration;
 
 use limine::memmap;
+use limine::mp::MpInfo;
 use limine::request::{
     DateAtBootRequest, HhdmRequest, MemmapRequest, MpRequest, TscFrequencyRequest,
 };
 use limine::{BaseRevision, RequestsEndMarker, RequestsStartMarker};
 use yaro_arch::interrupts;
-use yaro_log::{error, info};
+use yaro_log::{debug, error};
 use yaro_memory::memory_map::{MemoryRegion, MemoryType};
-use yaro_memory::paging::CurrentArch;
-use yaro_memory::paging::mapper::PageMapper;
-use yaro_time::{Frequency, Instant};
+use yaro_memory::page_mapper;
+use yaro_smp::CpuId;
+use yaro_time::Frequency;
+
+use crate::sink::framebuffer::FRAMEBUFFER;
 
 // Keep the bootloader-visible records between the linker script's request markers.
 #[used]
@@ -81,17 +84,19 @@ unsafe extern "C" fn kmain() -> ! {
 
     yaro_log::init().expect("Failed to init logging");
     yaro_log::register_sink(&sink::serial::Serial).expect("Sink buffer is full");
+    unsafe {
+        sink::framebuffer::init().expect("Failed to initialize framebuffer sink");
+        yaro_log::register_sink(&FRAMEBUFFER).expect("Sink buffer is full");
+    }
 
     // SAFETY: This is the boot CPU's only initialization call. Limine enters
     // with interrupts disabled; no secondary CPUs have been started.
     unsafe {
-        yaro_arch::init();
+        yaro_arch::init_global();
     }
 
     yaro_memory::init(hhdm_offset, regions);
     allocator::init();
-
-    let mut mapper: PageMapper<CurrentArch> = PageMapper::new();
 
     match tsc_freq {
         Some(frequency) => {
@@ -104,10 +109,37 @@ unsafe extern "C" fn kmain() -> ! {
         }
     }
 
+    let mp = MP_REQUEST.response().expect("MP request failed");
+
     // SAFETY: Early CPU setup installed the IDT; memory is initialized, local
     // interrupts remain disabled, and no secondary CPUs have been started.
-    unsafe { yaro_arch::device::init(&mut mapper) };
-    interrupts::enable();
+    unsafe { yaro_arch::device::init(&mut page_mapper()) };
+
+    for c in mp.cpus() {
+        if c.lapic_id == mp.bsp_lapic_id {
+            // SAFETY: This is the boot CPU and the only call. Limine entered
+            // with interrupts disabled and they were never enabled; the IDT
+            // was installed by `init_global`, and nothing else touches the
+            // BSP block.
+            unsafe { yaro_smp::init_bsp(CpuId::new(c.processor_id)) };
+            continue;
+        }
+
+        c.bootstrap(bootstrap, 0);
+    }
+
+    hcf();
+}
+
+unsafe extern "C" fn bootstrap(info: &MpInfo) -> ! {
+    // SAFETY: Early CPU setup installed the IDT; memory is initialized, local
+    // interrupts remain disabled, and no secondary CPUs have been started.
+    yaro_smp::init_current(CpuId::new(info.processor_id));
+    unsafe {
+        yaro_arch::device::init(&mut page_mapper());
+    };
+    let cpu_local = yaro_smp::current();
+    debug!("Cpu {}: {:#?}", cpu_local.data.id, cpu_local);
 
     hcf();
 }

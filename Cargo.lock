@@ -97,10 +97,6 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "94143f37725109f92c262ed2cf5e59bce7498c01bcc1502d7b9afe439a4e9f49"
 
 [[package]]
-name = "smp"
-version = "0.1.0"
-
-[[package]]
 name = "spin"
 version = "0.9.9"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -161,6 +157,7 @@ dependencies = [
  "yaro_device",
  "yaro_log",
  "yaro_memory",
+ "yaro_smp",
  "yaro_time",
 ]
 
@@ -181,6 +178,14 @@ dependencies = [
  "bit_field",
  "bitflags",
  "spin 0.12.3",
+ "yaro_log",
+]
+
+[[package]]
+name = "yaro_smp"
+version = "0.1.0"
+dependencies = [
+ "yaro_arch",
  "yaro_log",
 ]
 

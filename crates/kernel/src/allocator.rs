@@ -1,8 +1,9 @@
 use linked_list_allocator::LockedHeap;
 use yaro_memory::{
-    FRAME_ALLOCATOR, PAGE_SIZE,
+    PAGE_SIZE,
     address::VirtualAddress,
     allocator::physical::FrameAllocator,
+    frame_allocator,
     paging::{CurrentArch, MappingFlags, arch::x64::PageFlags, mapper::PageMapper},
 };
 
@@ -16,7 +17,7 @@ static HEAP: LockedHeap = LockedHeap::empty();
 pub fn init() {
     let mut mapper: PageMapper<CurrentArch> = PageMapper::new();
     let pages = HEAP_SIZE / PAGE_SIZE;
-    let mut frame_allocator = FRAME_ALLOCATOR.lock();
+    let mut frame_allocator = frame_allocator();
 
     for i in 0..pages {
         let base = HEAP_START + (i * PAGE_SIZE);

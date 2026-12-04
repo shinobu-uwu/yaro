@@ -1,6 +1,7 @@
 use core::time::Duration;
 
 use spin::Once;
+use yaro_log::info;
 use yaro_memory::paging::{arch::x64::X86Arch, mapper::PageMapper};
 use yaro_time::{Frequency, Instant};
 
@@ -60,5 +61,6 @@ pub(crate) fn lapic() -> &'static LocalApic {
 }
 
 pub(crate) fn timer_tick() {
+    info!("TICK");
     unsafe { lapic().eoi() };
 }

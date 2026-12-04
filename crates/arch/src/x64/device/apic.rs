@@ -1,8 +1,8 @@
 use core::arch::x86_64::__cpuid;
 
 use yaro_memory::{
-    FRAME_ALLOCATOR,
     address::{PhysicalAddress, VirtualAddress},
+    frame_allocator,
     paging::{
         MappingFlags,
         arch::x64::{PageFlags, X86Arch},
@@ -69,7 +69,7 @@ impl LocalApic {
                         physical_base,
                         virtual_base,
                         PageFlags::new().write(true) | PageFlags::NO_CACHE,
-                        &mut *FRAME_ALLOCATOR.lock(),
+                        &mut *frame_allocator(),
                     )
                     .expect("Failed to map xAPIC page")
                     .flush();

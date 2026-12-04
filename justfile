@@ -144,6 +144,7 @@ run *args: iso
         -M q35 \
         -gdb tcp:127.0.0.1:1234 \
         -serial stdio \
+        -display none\
         -drive "if=pflash,unit=0,format=raw,file=$code,readonly=on" \
         -drive "if=pflash,unit=1,format=raw,file=$run_dir/OVMF_VARS.fd" \
         -cdrom {{ quote(iso-path) }} "$@"

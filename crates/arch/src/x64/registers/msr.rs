@@ -176,3 +176,7 @@ pub const IA32_X2APIC_SELF_IPI: u32 = 0x83f;
 
 /// Uncore U-box perfmon global control MSR.
 pub const MSR_U_PMON_GLOBAL_CTRL: u32 = 0xc00;
+
+pub const IA32_GS_BASE: u32 = 0xC0000101;
+
+pub const IA32_KERNEL_GS_BASE: u32 = 0xC0000102;
