@@ -71,20 +71,12 @@ pub(crate) struct Selectors {
     pub(crate) user_data: SegmentSelector,
 }
 
-/// Installs the boot CPU's GDT, TSS, and exception handlers.
+/// Builds the IDT shared by every CPU: exception handlers, the spurious
+/// vector and the LAPIC timer vector. The double fault uses IST 0.
 ///
-/// # Safety
-/// Must be called exactly once, at ring 0 on the boot CPU, with interrupts
-/// disabled and exclusive access to the GDT. No other CPU may use this GDT/TSS.
-/// The GDT must remain mapped and writable, and the TSS must remain mapped,
-/// for as long as they are active. The GDT must not be modified afterward.
-/// The caller must arrange compatible segment selectors and interrupt handlers
-/// before enabling interrupts, and configure TSS stacks before using them.
-// Early boot provides exclusive access under the contract above. Also,
-// for now the kenel is single-threaded, so no race condition can happen
-// eventually this will be moved to a CPU-local structure
-#[allow(static_mut_refs)]
-pub unsafe fn init_global() {
+/// This only builds the table. Each CPU loads it, together with its own GDT
+/// and TSS, in [`smp::init_cpu`]. Later calls are no-ops.
+pub fn init_global() {
     IDT.call_once(|| {
         let mut idt = InterruptDescriptorTable::empty();
         idt.divide_error.set_handler(exceptions::divide_error);
@@ -152,5 +144,6 @@ pub(crate) fn idt() -> &'static InterruptDescriptorTable {
 extern "x86-interrupt" fn spurious_interrupt(_frame: InterruptStackFrame) {}
 
 extern "x86-interrupt" fn timer_interrupt(_frame: InterruptStackFrame) {
-    device::timer_tick();
+    super::interrupts::timer_handler()();
+    device::eoi();
 }

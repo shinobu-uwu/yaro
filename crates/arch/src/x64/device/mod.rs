@@ -18,11 +18,20 @@ pub mod tsc;
 static LAPIC: Once<LocalApic> = Once::new();
 const LAPIC_FREQUENCY: Frequency = Frequency::from_hz(250);
 
-/// Initializes the boot CPU's LAPIC with its timer masked.
+/// Calibrates the calling CPU's LAPIC timer and starts it as a periodic
+/// 250 Hz interrupt on `TIMER_VECTOR`.
+///
+/// The first call, on the boot CPU, also masks the legacy PICs and maps and
+/// enables the LAPIC. Later calls from other CPUs reuse that handle and only
+/// set up their own timer.
 ///
 /// # Safety
-/// Call once at ring 0 with local interrupts disabled, memory initialized,
-/// exclusive access to the kernel page tables, and the architecture IDT loaded.
+/// - Call once per CPU, at ring 0 with local interrupts disabled.
+/// - The first call must be on the boot CPU, before any other CPU is started.
+/// - Memory and `yaro_time` must be initialized, and `mapper` must give
+///   exclusive access to the kernel page tables.
+/// - The IDT must be loaded on this CPU before its interrupts are enabled,
+///   since the timer is left running.
 pub unsafe fn init(mapper: &mut PageMapper<X86Arch>) {
     assert!(LocalApic::is_supported(), "Local APIC is required");
     // SAFETY: Early boot has exclusive access to both legacy PICs. Mask all
@@ -32,7 +41,8 @@ pub unsafe fn init(mapper: &mut PageMapper<X86Arch>) {
         outb(0xA1, 0xFF);
     }
 
-    // SAFETY: The boot CPU has exclusive access to the page tables and LAPIC.
+    // SAFETY: Only the boot CPU's call runs this closure, and the caller
+    // guarantees it has exclusive access to the page tables and its LAPIC.
     // Interrupts stay disabled until the initialized handle is published.
     LAPIC.call_once(|| unsafe { LocalApic::init(mapper) });
     let lapic = lapic();
@@ -60,7 +70,8 @@ pub(crate) fn lapic() -> &'static LocalApic {
     LAPIC.get().expect("LAPIC not initialized")
 }
 
-pub(crate) fn timer_tick() {
-    info!("TICK");
-    unsafe { lapic().eoi() };
+pub(crate) fn eoi() {
+    unsafe {
+        lapic().eoi();
+    }
 }

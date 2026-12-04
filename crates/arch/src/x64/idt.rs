@@ -2,7 +2,11 @@ use core::{arch::asm, marker::PhantomData};
 
 use yaro_memory::address::VirtualAddress;
 
-use crate::x64::{TablePointer, gdt::SegmentSelector, registers::InterruptStackFrame};
+use crate::x64::{
+    GDT_KERNEL_CODE, TablePointer, gdt::SegmentSelector, registers::InterruptStackFrame,
+};
+
+use super::PrivilegeLevel;
 
 const _: () = {
     const fn assert_entry_layout<T: InterruptHandler>() {
@@ -170,11 +174,7 @@ impl<T: InterruptHandler> Entry<T> {
         self.offset_middle = (addr >> 16) as u16;
         self.offset_high = (addr >> 32) as u32;
         self.options = EntryOptions::minimal();
-        let cs: u16;
-        unsafe {
-            asm!("mov {:x}, cs", out(reg) cs);
-        }
-        self.options.cs = SegmentSelector::from_u16(cs);
+        self.options.cs = SegmentSelector::new(GDT_KERNEL_CODE, PrivilegeLevel::Ring0);
         self.options.bits |= 1 << 15; // present bit
 
         self

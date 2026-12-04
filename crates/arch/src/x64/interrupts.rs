@@ -1,5 +1,7 @@
 use core::arch::asm;
 
+use spin::Once;
+
 use crate::x64::registers::rflags::RFlags;
 
 #[inline]
