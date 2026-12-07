@@ -8,7 +8,7 @@ use core::arch::asm;
 use core::time::Duration;
 
 use limine::memmap;
-use limine::mp::MpInfo;
+use limine::mp::{MpInfo, MpRespData};
 use limine::request::{
     DateAtBootRequest, HhdmRequest, MemmapRequest, MpRequest, TscFrequencyRequest,
 };
@@ -19,8 +19,6 @@ use yaro_memory::memory_map::{MemoryRegion, MemoryType};
 use yaro_memory::page_mapper;
 use yaro_smp::CpuId;
 use yaro_time::Frequency;
-
-use crate::sink::framebuffer::FRAMEBUFFER;
 
 // Keep the bootloader-visible records between the linker script's request markers.
 #[used]
@@ -106,40 +104,30 @@ unsafe extern "C" fn kmain() -> ! {
     let mp = MP_REQUEST.response().expect("MP request failed");
 
     for c in mp.cpus() {
-        if c.lapic_id == mp.bsp_lapic_id {
-            // SAFETY: This is the boot CPU and the only call. Limine entered
-            // with interrupts disabled and they were never enabled; the IDT
-            // was installed by `init_global`, and nothing else touches the
-            // BSP block.
-            unsafe { yaro_smp::init_bsp(CpuId::new(c.processor_id)) };
-            unsafe { yaro_arch::device::init(&mut page_mapper()) };
+        if is_bsp(mp, c) {
+            unsafe {
+                yaro_smp::init_bsp(CpuId::new(c.processor_id));
+                yaro_arch::device::init(&mut page_mapper())
+            };
             set_timer_handler(|| {
                 let cpu = unsafe { yaro_smp::current() };
                 info!("Tick from CPU {}", cpu.data.id);
                 interrupts::TickAction::NoOp
             });
             interrupts::enable();
+
             continue;
         }
 
         c.bootstrap(bootstrap, 0);
     }
 
-    // SAFETY: Early CPU setup installed the IDT; memory is initialized, local
-    // interrupts remain disabled, and no secondary CPUs have been started.
-
     hcf();
 }
 
 unsafe extern "C" fn bootstrap(info: &MpInfo) -> ! {
-    // SAFETY: Limine starts each AP at ring 0 with interrupts disabled, and
-    // this is the only call on this CPU. The BSP installed the global IDT and
-    // initialized the heap before starting any AP.
-    unsafe { yaro_smp::init_current(CpuId::new(info.processor_id)) };
-    // SAFETY: This CPU's IDT was loaded by `init_current`; memory is
-    // initialized and local interrupts remain disabled. The page mapper guard
-    // gives exclusive access to the kernel page tables.
     unsafe {
+        yaro_smp::init_current(CpuId::new(info.processor_id));
         yaro_arch::device::init(&mut page_mapper());
     };
 
@@ -186,4 +174,15 @@ fn halt_once() {
         #[cfg(target_arch = "loongarch64")]
         asm!("idle 0");
     }
+}
+
+const fn is_bsp(mp: &MpRespData, cpu: &MpInfo) -> bool {
+    #[cfg(target_arch = "x86_64")]
+    return cpu.lapic_id == mp.bsp_lapic_id;
+    #[cfg(target_arch = "aarch64")]
+    return cpu.mpidr == mp.bsp_mpidr;
+    #[cfg(target_arch = "loongarch64")]
+    return cpu.phys_id == mp.bsp_phys_id;
+    #[cfg(target_arch = "riscv64")]
+    return cpu.hartid == mp.bsp_hartid;
 }

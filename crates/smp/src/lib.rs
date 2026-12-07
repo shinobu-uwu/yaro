@@ -44,13 +44,6 @@ impl fmt::Display for CpuId {
 ///   it may only be reached through the current CPU's per-CPU pointer.
 #[allow(static_mut_refs)]
 pub unsafe fn init_bsp(id: CpuId) {
-    // SAFETY: The caller guarantees this is the only call and that nothing else
-    // references `BSP`, so the write to `data.id` and the `&'static mut` handed
-    // to `init_cpu` are exclusive. `BSP` is a static, so its address is stable
-    // for the lifetime the GDT, TSS and GS base require. The remaining
-    // `init_cpu` requirements (ring 0, interrupts disabled, IDT installed) are
-    // forwarded from this function's own contract, and this crate always
-    // instantiates `PerCpu` with `CpuData`.
     unsafe {
         BSP.data.id = id;
         init_cpu(&mut BSP);
@@ -69,10 +62,6 @@ pub unsafe fn init_bsp(id: CpuId) {
 ///   the kernel heap must be initialized.
 pub unsafe fn init_current(id: CpuId) {
     let cpu_local = Box::leak(Box::new(CpuLocal::new(CpuData { id })));
-    // SAFETY: The block is freshly built and leaked, so it is exclusive,
-    // `'static` and at a stable address. The caller guarantees ring 0,
-    // disabled interrupts, an installed IDT and a single call on this CPU.
-    // This crate always instantiates `PerCpu` with `CpuData`.
     unsafe { init_cpu(cpu_local) };
 }
 
@@ -84,7 +73,5 @@ pub unsafe fn init_current(id: CpuId) {
 ///   the call. Once tasks can migrate, the caller must prevent migration for
 ///   as long as it relies on that.
 pub unsafe fn current() -> &'static CpuLocal {
-    // SAFETY: The caller guarantees this CPU was initialized through this
-    // crate, which always uses `T = CpuData`.
     unsafe { yaro_arch::smp::current() }
 }

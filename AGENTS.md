@@ -4,7 +4,7 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 
 ## What this is
 
-YARO ("Yet Another Rust OS") is a hobby `#![no_std]` kernel in a Cargo workspace (Rust 2024, pinned nightly in `rust-toolchain.toml`). It boots via the Limine protocol. Only `x86_64-unknown-none` actually works; linker scripts for aarch64/riscv64/loongarch64 exist but support for them is incomplete.
+YARO ("Yet Another Rust OS") is a hobby `#![no_std]` kernel in a Cargo workspace (Rust 2024, rolling nightly in `rust-toolchain.toml`). It boots via the Limine protocol. Only `x86_64-unknown-none` actually works; linker scripts for aarch64/riscv64/loongarch64 exist but support for them is incomplete.
 
 ## Commands
 

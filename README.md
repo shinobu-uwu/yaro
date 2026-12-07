@@ -36,7 +36,10 @@ Run all commands from the repository root.
 Install the following tools:
 
 - [Rustup](https://rustup.rs/). The repository's `rust-toolchain.toml` selects
-  the pinned nightly, components, and kernel target automatically.
+  the nightly channel, components, and kernel target automatically. Run
+  `rustup update nightly` to update an installed toolchain. Nix uses the
+  latest nightly in the locked Rust overlay. Run `nix flake update rust-overlay`
+  to refresh it.
 - [just](https://just.systems/) 1.39 or newer.
 - `curl`, `tar`, `sha256sum`, and a host C compiler (`cc`, or set `CC` to a compiler executable).
 - `xorriso` for ISO creation.
